@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBSオーバーレイ</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+body { font-family: 'Yu Gothic UI', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; }
+.overlay {
+  position: fixed;
+  bottom: 24px; left: 24px;
+  max-width: calc(100vw - 48px);
+  padding: 20px 28px;
+  border-radius: 16px;
+  border-left: 8px solid #38BDF8;
+  background: rgba(16, 24, 40, 0.72);
+  color: #FFFFFF;
+  line-height: 1.35;
+}
+.clock-date {
+  font-size: 20px;
+  color: #38BDF8;
+  letter-spacing: 0.08em;
+}
+.clock-time {
+  font-size: 48px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+<main class="overlay" id="overlay">
+  <div class="clock-date" id="clockDate"></div>
+  <div class="clock-time" id="clockTime">--:--</div>
+</main>
+<script>
+"use strict";
+const SHOW_DATE = true;
+const SHOW_SECONDS = true;
+const USE_24_HOUR = true;
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+function pad2(n) { return String(n).padStart(2, "0"); }
+function updateClock() {
+  const now = new Date();
+  let hours = now.getHours();
+  let suffix = "";
+  if (!USE_24_HOUR) {
+    suffix = hours < 12 ? " AM" : " PM";
+    hours = hours % 12;
+    if (hours === 0) { hours = 12; }
+  }
+  let timeText = pad2(hours) + ":" + pad2(now.getMinutes());
+  if (SHOW_SECONDS) { timeText += ":" + pad2(now.getSeconds()); }
+  timeText += suffix;
+  document.getElementById("clockTime").textContent = timeText;
+  if (SHOW_DATE) {
+    const dateText = now.getFullYear() + "/" + pad2(now.getMonth() + 1) + "/" +
+      pad2(now.getDate()) + " (" + WEEKDAYS[now.getDay()] + ")";
+    document.getElementById("clockDate").textContent = dateText;
+  }
+}
+updateClock();
+setInterval(updateClock, 250);
+</script>
+</body>
+</html>
