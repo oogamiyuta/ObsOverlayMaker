@@ -1,4 +1,4 @@
-# OBSオーバーレイ工房 (無料版) publish手順
+﻿# OBSオーバーレイ工房 (無料版) publish手順
 # 実行後、Inno Setupで ObsOverlayMaker.iss をコンパイルするとインストーラーができる。
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
