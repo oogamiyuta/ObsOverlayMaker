@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBSオーバーレイ</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+body { font-family: 'Yu Gothic UI', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; }
+.overlay {
+  position: fixed;
+  bottom: 24px; left: 24px;
+  max-width: calc(100vw - 48px);
+  padding: 20px 28px;
+  border-radius: 16px;
+  border-left: 8px solid #38BDF8;
+  background: rgba(16, 24, 40, 0.72);
+  color: #FFFFFF;
+  line-height: 1.35;
+}
+.clock-date {
+  font-size: 20px;
+  color: #38BDF8;
+  letter-spacing: 0.08em;
+}
+.clock-time {
+  font-size: 48px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.notice {
+  font-size: 30px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.countdown { margin-top: 10px; }
+.countdown-label { font-size: 20px; color: #38BDF8; letter-spacing: 0.08em; }
+.countdown-time { font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scroll { margin-top: 10px; overflow: hidden; white-space: nowrap; }
+.scroll-inner { display: inline-block; padding-left: 100%; font-size: 30px; font-weight: 700; animation: overlayScroll 20s linear infinite; }
+@keyframes overlayScroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+</style>
+</head>
+<body>
+<main class="overlay" id="overlay">
+  <div class="clock-date" id="clockDate"></div>
+  <div class="clock-time" id="clockTime">--:--</div>
+  <div class="notice" id="notice">架空チャンネルの待機画面です</div>
+  <div class="countdown" id="countdown">
+    <div class="countdown-label">配信開始まで</div>
+    <div class="countdown-time" id="countdownTime">--:--</div>
+  </div>
+  <div class="scroll" id="scroll"><span class="scroll-inner" id="scrollInner">告知文を入力してください</span></div>
+</main>
+<script>
+"use strict";
+const SHOW_DATE = true;
+const SHOW_SECONDS = true;
+const USE_24_HOUR = true;
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+function pad2(n) { return String(n).padStart(2, "0"); }
+function updateClock() {
+  const now = new Date();
+  let hours = now.getHours();
+  let suffix = "";
+  if (!USE_24_HOUR) {
+    suffix = hours < 12 ? " AM" : " PM";
+    hours = hours % 12;
+    if (hours === 0) { hours = 12; }
+  }
+  let timeText = pad2(hours) + ":" + pad2(now.getMinutes());
+  if (SHOW_SECONDS) { timeText += ":" + pad2(now.getSeconds()); }
+  timeText += suffix;
+  document.getElementById("clockTime").textContent = timeText;
+  if (SHOW_DATE) {
+    const dateText = now.getFullYear() + "/" + pad2(now.getMonth() + 1) + "/" +
+      pad2(now.getDate()) + " (" + WEEKDAYS[now.getDay()] + ")";
+    document.getElementById("clockDate").textContent = dateText;
+  }
+}
+updateClock();
+setInterval(updateClock, 250);
+const COUNTDOWN_SECONDS = 300;
+const COUNTDOWN_FINISHED = "\u307E\u3082\u306A\u304F\u958B\u59CB\u3057\u307E\u3059";
+const COUNTDOWN_END = Date.now() + COUNTDOWN_SECONDS * 1000;
+function updateCountdown() {
+  const remain = Math.max(0, Math.ceil((COUNTDOWN_END - Date.now()) / 1000));
+  const el = document.getElementById("countdownTime");
+  if (remain <= 0) { el.textContent = COUNTDOWN_FINISHED; return; }
+  const h = Math.floor(remain / 3600);
+  const m = Math.floor((remain % 3600) / 60);
+  const sec = remain % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(sec).padStart(2, "0");
+  el.textContent = h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
+}
+updateCountdown();
+setInterval(updateCountdown, 250);
+</script>
+</body>
+</html>

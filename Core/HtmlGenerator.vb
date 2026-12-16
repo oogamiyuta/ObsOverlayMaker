@@ -1,6 +1,8 @@
 Imports System.Globalization
 Imports System.Net
 Imports System.Text
+Imports System.Text.Json
+Imports System.Text.RegularExpressions
 
 ''' <summary>
 ''' 生成HTMLへの追加断片。有料版が経過時間・目標バー等を差し込むための
@@ -79,11 +81,44 @@ Public Module HtmlGenerator
             sb.AppendLine("  overflow-wrap: anywhere;")
             sb.AppendLine("}")
         End If
+        If s.ShowNamePlate Then
+            sb.AppendLine(".nameplate { margin-bottom: 10px; }")
+            sb.AppendLine($".nameplate-name {{ font-size: {Math.Max(20, CInt(Math.Round(s.FontSizePx * 0.85)))}px; font-weight: 700; line-height: 1.2; }}")
+            sb.AppendLine($".nameplate-sub {{ font-size: {Math.Max(13, CInt(Math.Round(s.FontSizePx * 0.42)))}px; color: {s.AccentColor}; letter-spacing: 0.08em; }}")
+        End If
+        If s.ShowCountdown Then
+            sb.AppendLine(".countdown { margin-top: 10px; }")
+            sb.AppendLine($".countdown-label {{ font-size: {Math.Max(13, CInt(Math.Round(s.FontSizePx * 0.42)))}px; color: {s.AccentColor}; letter-spacing: 0.08em; }}")
+            sb.AppendLine($".countdown-time {{ font-size: {s.FontSizePx}px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }}")
+        End If
+        If s.ShowScroll Then
+            sb.AppendLine(".scroll { margin-top: 10px; overflow: hidden; white-space: nowrap; }")
+            sb.AppendLine($".scroll-inner {{ display: inline-block; padding-left: 100%; font-size: {noticeFontSize}px; font-weight: {If(s.Bold, "700", "400")}; animation: overlayScroll {s.ScrollSeconds}s linear infinite; }}")
+            sb.AppendLine("@keyframes overlayScroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }")
+        End If
+        If s.EmbedImage Then
+            sb.AppendLine(".overlay-image { display: block; max-width: 100%; height: auto; margin-bottom: 10px; }")
+        End If
         If Not String.IsNullOrEmpty(extension.ExtraCss) Then sb.AppendLine(extension.ExtraCss)
         sb.AppendLine("</style>")
         sb.AppendLine("</head>")
         sb.AppendLine("<body>")
         sb.AppendLine("<main class=""overlay"" id=""overlay"">")
+        If s.EmbedImage Then
+            Dim embedded = ImageEmbedder.TryEmbed(s.ImagePath)
+            If embedded IsNot Nothing Then
+                Dim imgWidth = If(s.ImageWidthPx > 0, $" width=""{s.ImageWidthPx}""", "")
+                sb.AppendLine($"  <img class=""overlay-image"" id=""overlayImage"" alt="""" src=""{embedded.DataUri}""{imgWidth}>")
+            End If
+        End If
+        If s.ShowNamePlate Then
+            sb.AppendLine("  <div class=""nameplate"" id=""nameplate"">")
+            sb.AppendLine($"    <div class=""nameplate-name"" id=""nameplateName"">{EncodeNoticeText(s.NameText)}</div>")
+            If Not String.IsNullOrWhiteSpace(s.SubNameText) Then
+                sb.AppendLine($"    <div class=""nameplate-sub"" id=""nameplateSub"">{EncodeNoticeText(s.SubNameText)}</div>")
+            End If
+            sb.AppendLine("  </div>")
+        End If
         If showClock Then
             If s.ShowDate Then sb.AppendLine("  <div class=""clock-date"" id=""clockDate""></div>")
             sb.AppendLine("  <div class=""clock-time"" id=""clockTime"">--:--</div>")
@@ -91,11 +126,21 @@ Public Module HtmlGenerator
         If showNotice Then
             sb.AppendLine($"  <div class=""notice"" id=""notice"">{EncodeNoticeText(s.NoticeText)}</div>")
         End If
+        If s.ShowCountdown Then
+            sb.AppendLine("  <div class=""countdown"" id=""countdown"">")
+            sb.AppendLine($"    <div class=""countdown-label"">{EncodeNoticeText(s.CountdownLabel)}</div>")
+            sb.AppendLine("    <div class=""countdown-time"" id=""countdownTime"">--:--</div>")
+            sb.AppendLine("  </div>")
+        End If
+        If s.ShowScroll Then
+            sb.AppendLine($"  <div class=""scroll"" id=""scroll""><span class=""scroll-inner"" id=""scrollInner"">{EncodeNoticeText(s.ScrollText)}</span></div>")
+        End If
         If Not String.IsNullOrEmpty(extension.ExtraBodyHtml) Then sb.AppendLine(extension.ExtraBodyHtml)
         sb.AppendLine("</main>")
         sb.AppendLine("<script>")
         sb.AppendLine("""use strict"";")
         If showClock Then sb.Append(ClockScript(s))
+        If s.ShowCountdown Then sb.Append(CountdownScript(s))
         If Not String.IsNullOrEmpty(extension.ExtraScript) Then sb.AppendLine(extension.ExtraScript)
         sb.AppendLine("</script>")
         sb.AppendLine("</body>")
@@ -131,6 +176,27 @@ Public Module HtmlGenerator
         sb.AppendLine("}")
         sb.AppendLine("updateClock();")
         sb.AppendLine("setInterval(updateClock, 250);")
+        Return sb.ToString()
+    End Function
+
+    Private Function CountdownScript(s As OverlaySettings) As String
+        Dim sb As New StringBuilder()
+        sb.AppendLine($"const COUNTDOWN_SECONDS = {s.CountdownMinutes * 60};")
+        sb.AppendLine("const COUNTDOWN_FINISHED = " & JsonSerializer.Serialize(s.CountdownFinishedText) & ";")
+        sb.AppendLine("const COUNTDOWN_END = Date.now() + COUNTDOWN_SECONDS * 1000;")
+        sb.AppendLine("function updateCountdown() {")
+        sb.AppendLine("  const remain = Math.max(0, Math.ceil((COUNTDOWN_END - Date.now()) / 1000));")
+        sb.AppendLine("  const el = document.getElementById(""countdownTime"");")
+        sb.AppendLine("  if (remain <= 0) { el.textContent = COUNTDOWN_FINISHED; return; }")
+        sb.AppendLine("  const h = Math.floor(remain / 3600);")
+        sb.AppendLine("  const m = Math.floor((remain % 3600) / 60);")
+        sb.AppendLine("  const sec = remain % 60;")
+        sb.AppendLine("  const mm = String(m).padStart(2, ""0"");")
+        sb.AppendLine("  const ss = String(sec).padStart(2, ""0"");")
+        sb.AppendLine("  el.textContent = h > 0 ? h + "":"" + mm + "":"" + ss : mm + "":"" + ss;")
+        sb.AppendLine("}")
+        sb.AppendLine("updateCountdown();")
+        sb.AppendLine("setInterval(updateCountdown, 250);")
         Return sb.ToString()
     End Function
 
@@ -177,13 +243,19 @@ Public Module HtmlGenerator
         Return $"'{name}', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif"
     End Function
 
-    ''' <summary>生成HTMLが外部参照を持っていないか(単体で動くか)を確認する。</summary>
+    ''' <summary>
+    ''' 生成HTMLが外部参照を持っていないか(単体で動くか)を確認する。
+    ''' Base64埋め込み画像(data:image/...)は単体に含まれるため外部参照に数えない。
+    ''' </summary>
     Public Function HasExternalReference(html As String) As Boolean
         If String.IsNullOrEmpty(html) Then Return False
         Dim lower = html.ToLowerInvariant()
-        Return lower.Contains("http://") OrElse lower.Contains("https://") OrElse
-               lower.Contains("<link") OrElse lower.Contains("src=") OrElse
-               lower.Contains("@import") OrElse lower.Contains("url(")
+        If lower.Contains("http://") OrElse lower.Contains("https://") OrElse
+           lower.Contains("<link") OrElse lower.Contains("@import") OrElse
+           lower.Contains("url(") Then Return True
+        If Regex.IsMatch(html, "src\s*=\s*""(?!data:image/)", RegexOptions.IgnoreCase) Then Return True
+        If Regex.IsMatch(html, "href\s*=\s*""(?!#)", RegexOptions.IgnoreCase) Then Return True
+        Return False
     End Function
 
 End Module
