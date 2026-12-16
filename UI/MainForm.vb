@@ -32,11 +32,32 @@ Public Class MainForm
     Private ReadOnly _width As New NumericUpDown()
     Private ReadOnly _previewPanel As New Panel()
     Private ReadOnly _previewLabel As New Label()
+    Private ReadOnly _partCombo As New ComboBox()
+    Private ReadOnly _showNamePlate As New CheckBox()
+    Private ReadOnly _nameText As New TextBox()
+    Private ReadOnly _subNameText As New TextBox()
+    Private ReadOnly _showCountdown As New CheckBox()
+    Private ReadOnly _countdownLabel As New TextBox()
+    Private ReadOnly _countdownMinutes As New NumericUpDown()
+    Private ReadOnly _countdownFinished As New TextBox()
+    Private ReadOnly _showScroll As New CheckBox()
+    Private ReadOnly _scrollText As New TextBox()
+    Private ReadOnly _scrollSeconds As New NumericUpDown()
+    Private ReadOnly _imagePath As New TextBox()
+    Private ReadOnly _embedImage As New CheckBox()
+    Private ReadOnly _imageWidth As New NumericUpDown()
+    Private ReadOnly _imageInfo As New Label()
+    Private ReadOnly _canvasCombo As New ComboBox()
+    Private ReadOnly _showSafeArea As New CheckBox()
+    Private ReadOnly _previewChecker As New CheckBox()
+    Private ReadOnly _canvasPreview As New Panel()
+    Private _canvasWidth As Integer = 1920
+    Private _canvasHeight As Integer = 1080
     Private _loading As Boolean = True
 
     Public Sub New()
         Text = $"OBSオーバーレイ工房 ({EditionGate.DisplayName})"
-        Width = 980
+        Width = 1060
         Height = 700
         MinimumSize = New Size(860, 600)
         StartPosition = FormStartPosition.CenterScreen
@@ -46,6 +67,9 @@ Public Class MainForm
         Dim basicPage As New TabPage("基本設定")
         basicPage.Controls.Add(BuildBasicPanel())
         Tabs.TabPages.Add(basicPage)
+        Dim partsPage As New TabPage("部品・素材・プレビュー")
+        partsPage.Controls.Add(BuildPartsPanel())
+        Tabs.TabPages.Add(partsPage)
 
         Dim bottom As New Panel With {.Dock = DockStyle.Bottom, .Height = 92}
         Dim exportButton As New Button With {
@@ -156,12 +180,241 @@ Public Class MainForm
         For Each num In New NumericUpDown() {_fontSize, _bgOpacity, _cornerRadius, _padding, _width}
             AddHandler num.ValueChanged, Sub() If Not _loading Then UpdatePreview()
         Next
-        For Each check In New CheckBox() {_showDate, _showSeconds, _use24Hour, _bold}
-            AddHandler check.CheckedChanged, Sub() If Not _loading Then UpdatePreview()
+        For Each chk In New CheckBox() {_showDate, _showSeconds, _use24Hour, _bold}
+            AddHandler chk.CheckedChanged, Sub() If Not _loading Then UpdatePreview()
         Next
 
         Return panel
     End Function
+
+    ''' <summary>部品ライブラリ・画像埋め込み・解像度プレビューのタブ。</summary>
+    Private Function BuildPartsPanel() As Control
+        Dim panel As New Panel With {.Dock = DockStyle.Fill, .AutoScroll = True}
+        Dim y = 16
+
+        AddLabel(panel, "部品ライブラリ", 16, y)
+        _partCombo.Left = 170 : _partCombo.Top = y - 3 : _partCombo.Width = 380
+        _partCombo.DropDownStyle = ComboBoxStyle.DropDownList
+        For Each part In PartLibrary.All()
+            _partCombo.Items.Add(part.DisplayName)
+        Next
+        _partCombo.SelectedIndex = 2
+        panel.Controls.Add(_partCombo)
+        Dim applyPart As New Button With {
+            .Text = "部品を適用", .Left = 566, .Top = y - 5, .Width = 130, .Height = 32}
+        AddHandler applyPart.Click, AddressOf OnApplyPartClick
+        panel.Controls.Add(applyPart)
+        y += 44
+
+        _showNamePlate.Text = "名前テロップ" : _showNamePlate.Left = 170 : _showNamePlate.Top = y : _showNamePlate.Width = 150
+        panel.Controls.Add(_showNamePlate)
+        AddLabel(panel, "名前", 330, y)
+        _nameText.Left = 400 : _nameText.Top = y - 3 : _nameText.Width = 200
+        panel.Controls.Add(_nameText)
+        AddLabel(panel, "肩書き", 616, y)
+        _subNameText.Left = 686 : _subNameText.Top = y - 3 : _subNameText.Width = 200
+        panel.Controls.Add(_subNameText)
+        y += 40
+
+        _showCountdown.Text = "カウントダウン" : _showCountdown.Left = 170 : _showCountdown.Top = y : _showCountdown.Width = 150
+        panel.Controls.Add(_showCountdown)
+        AddLabel(panel, "ラベル", 330, y)
+        _countdownLabel.Left = 400 : _countdownLabel.Top = y - 3 : _countdownLabel.Width = 160
+        panel.Controls.Add(_countdownLabel)
+        AddLabel(panel, "分数", 576, y)
+        SetupNumeric(_countdownMinutes, 646, y, 1, 600)
+        panel.Controls.Add(_countdownMinutes)
+        AddLabel(panel, "終了時", 752, y)
+        _countdownFinished.Left = 822 : _countdownFinished.Top = y - 3 : _countdownFinished.Width = 160
+        panel.Controls.Add(_countdownFinished)
+        y += 40
+
+        _showScroll.Text = "告知スクロール" : _showScroll.Left = 170 : _showScroll.Top = y : _showScroll.Width = 150
+        panel.Controls.Add(_showScroll)
+        AddLabel(panel, "告知文", 330, y)
+        _scrollText.Left = 400 : _scrollText.Top = y - 3 : _scrollText.Width = 340
+        panel.Controls.Add(_scrollText)
+        AddLabel(panel, "1周(秒)", 756, y)
+        SetupNumeric(_scrollSeconds, 826, y, 5, 120)
+        panel.Controls.Add(_scrollSeconds)
+        y += 48
+
+        AddLabel(panel, "埋め込み画像", 16, y)
+        _imagePath.Left = 170 : _imagePath.Top = y - 3 : _imagePath.Width = 460
+        panel.Controls.Add(_imagePath)
+        Dim browse As New Button With {
+            .Text = "画像を選ぶ", .Left = 646, .Top = y - 5, .Width = 110, .Height = 32}
+        AddHandler browse.Click, AddressOf OnBrowseImageClick
+        panel.Controls.Add(browse)
+        y += 40
+        _embedImage.Text = "Base64で単一HTMLへ埋め込む" : _embedImage.Left = 170 : _embedImage.Top = y : _embedImage.Width = 280
+        panel.Controls.Add(_embedImage)
+        AddLabel(panel, "表示幅(px、0=自動)", 466, y)
+        SetupNumeric(_imageWidth, 640, y, 0, 1920)
+        panel.Controls.Add(_imageWidth)
+        y += 36
+        _imageInfo.Left = 170 : _imageInfo.Top = y : _imageInfo.Width = 760
+        _imageInfo.Text = "画像を選ぶと容量判定を表示します(大きすぎる場合は警告)。"
+        panel.Controls.Add(_imageInfo)
+        y += 44
+
+        AddLabel(panel, "OBS解像度", 16, y)
+        _canvasCombo.Left = 170 : _canvasCombo.Top = y - 3 : _canvasCombo.Width = 300
+        _canvasCombo.DropDownStyle = ComboBoxStyle.DropDownList
+        For Each preset In PreviewPresets.All()
+            _canvasCombo.Items.Add(preset.ToString())
+        Next
+        panel.Controls.Add(_canvasCombo)
+        _showSafeArea.Text = "セーフエリア表示" : _showSafeArea.Left = 486 : _showSafeArea.Top = y : _showSafeArea.Width = 170
+        _previewChecker.Text = "透過チェッカー背景" : _previewChecker.Left = 666 : _previewChecker.Top = y : _previewChecker.Width = 190
+        panel.Controls.Add(_showSafeArea)
+        panel.Controls.Add(_previewChecker)
+        y += 40
+
+        AddLabel(panel, "配置プレビュー", 16, y)
+        _canvasPreview.Left = 170 : _canvasPreview.Top = y : _canvasPreview.Width = 640
+        _canvasPreview.Height = 300
+        _canvasPreview.BorderStyle = BorderStyle.FixedSingle
+        _canvasPreview.BackColor = Color.FromArgb(48, 48, 48)
+        AddHandler _canvasPreview.Paint, AddressOf OnCanvasPreviewPaint
+        panel.Controls.Add(_canvasPreview)
+        Dim preflight As New Button With {
+            .Text = "出力前チェック", .Left = 826, .Top = y, .Width = 150, .Height = 40}
+        AddHandler preflight.Click, AddressOf OnPreflightClick
+        panel.Controls.Add(preflight)
+
+        For Each chk In New CheckBox() {_showNamePlate, _showCountdown, _showScroll,
+                                          _embedImage, _showSafeArea, _previewChecker}
+            AddHandler chk.CheckedChanged, Sub() If Not _loading Then UpdatePreview()
+        Next
+        For Each box In New TextBox() {_nameText, _subNameText, _countdownLabel,
+                                       _countdownFinished, _scrollText, _imagePath}
+            AddHandler box.TextChanged, Sub() If Not _loading Then UpdatePreview()
+        Next
+        For Each num In New NumericUpDown() {_countdownMinutes, _scrollSeconds, _imageWidth}
+            AddHandler num.ValueChanged, Sub() If Not _loading Then UpdatePreview()
+        Next
+        AddHandler _canvasCombo.SelectedIndexChanged,
+            Sub()
+                If _loading OrElse _canvasCombo.SelectedIndex < 0 Then Return
+                Dim preset = PreviewPresets.All()(_canvasCombo.SelectedIndex)
+                _canvasWidth = preset.Width
+                _canvasHeight = preset.Height
+                UpdatePreview()
+            End Sub
+
+        Return panel
+    End Function
+
+    Private Sub OnApplyPartClick(sender As Object, e As EventArgs)
+        If _partCombo.SelectedIndex < 0 Then Return
+        Dim part = PartLibrary.All()(_partCombo.SelectedIndex)
+        ApplySettings(PartLibrary.Apply(CollectSettings(), part.Id))
+        UpdatePreview()
+        StatusLabel.Text = $"部品「{part.DisplayName}」を適用しました。{part.Description}"
+    End Sub
+
+    Private Sub OnBrowseImageClick(sender As Object, e As EventArgs)
+        Using dialog As New OpenFileDialog()
+            dialog.Title = "埋め込む画像を選ぶ"
+            dialog.Filter = "画像ファイル (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp"
+            If dialog.ShowDialog(Me) <> DialogResult.OK Then Return
+            _imagePath.Text = dialog.FileName
+            _embedImage.Checked = True
+            UpdatePreview()
+        End Using
+    End Sub
+
+    Private Sub OnPreflightClick(sender As Object, e As EventArgs)
+        Dim issues = ExportPreflight.Check(CollectSettings(), GenerateHtml())
+        StatusLabel.Text = ExportPreflight.FormatIssues(issues).Replace(vbLf, " / ")
+        MessageBox.Show(Me, ExportPreflight.FormatIssues(issues), "出力前チェック",
+                        MessageBoxButtons.OK,
+                        If(ExportPreflight.HasErrors(issues),
+                           MessageBoxIcon.Error, MessageBoxIcon.Information))
+    End Sub
+
+    ''' <summary>透過チェッカー背景+セーフエリア付きの配置プレビュー描画。</summary>
+    Private Sub OnCanvasPreviewPaint(sender As Object, e As PaintEventArgs)
+        Dim s = CollectSettings()
+        Dim g = e.Graphics
+        Dim frame = _canvasPreview.ClientRectangle
+        Dim scale = PreviewPresets.FitScale(s.CanvasWidth, s.CanvasHeight,
+                                            frame.Width - 16, frame.Height - 16)
+        Dim canvasW = CInt(s.CanvasWidth * scale)
+        Dim canvasH = CInt(s.CanvasHeight * scale)
+        Dim originX = (frame.Width - canvasW) \ 2
+        Dim originY = (frame.Height - canvasH) \ 2
+        Dim canvasRect As New Rectangle(originX, originY, canvasW, canvasH)
+
+        If s.PreviewChecker Then
+            Dim cell = 14
+            Dim row = 0
+            Dim yy = originY
+            While yy < originY + canvasH
+                Dim col = 0
+                Dim xx = originX
+                While xx < originX + canvasW
+                    Dim brushColor = If(PreviewPresets.CheckerCellIsDark(col, row),
+                                        Color.FromArgb(170, 170, 170),
+                                        Color.FromArgb(230, 230, 230))
+                    Using brush As New SolidBrush(brushColor)
+                        g.FillRectangle(brush, xx, yy,
+                                        Math.Min(cell, originX + canvasW - xx),
+                                        Math.Min(cell, originY + canvasH - yy))
+                    End Using
+                    xx += cell : col += 1
+                End While
+                yy += cell : row += 1
+            End While
+        Else
+            g.FillRectangle(Brushes.Black, canvasRect)
+        End If
+        g.DrawRectangle(Pens.DimGray, canvasRect)
+
+        If s.ShowSafeArea Then
+            Dim safe = PreviewPresets.SafeArea(s.CanvasWidth, s.CanvasHeight, 5.0)
+            Using pen As New Pen(Color.Red, 1.5F)
+                pen.DashStyle = Drawing2D.DashStyle.Dash
+                g.DrawRectangle(pen,
+                                originX + CSng(safe.X * scale),
+                                originY + CSng(safe.Y * scale),
+                                CSng(safe.Width * scale),
+                                CSng(safe.Height * scale))
+            End Using
+        End If
+
+        Dim boxW = Math.Max(90, CInt(canvasW * 0.45))
+        Dim boxH = Math.Max(36, CInt(canvasH * 0.18))
+        Dim margin = Math.Max(6, CInt(24 * scale))
+        Dim boxX = originX + margin
+        Dim boxY = originY + canvasH - boxH - margin
+        Select Case s.Position
+            Case OverlayPosition.TopLeft
+                boxY = originY + margin
+            Case OverlayPosition.TopCenter
+                boxX = originX + (canvasW - boxW) \ 2 : boxY = originY + margin
+            Case OverlayPosition.TopRight
+                boxX = originX + canvasW - boxW - margin : boxY = originY + margin
+            Case OverlayPosition.BottomCenter
+                boxX = originX + (canvasW - boxW) \ 2
+            Case OverlayPosition.BottomRight
+                boxX = originX + canvasW - boxW - margin
+        End Select
+        Using brush As New SolidBrush(ParseColor(s.BackgroundColor, Color.FromArgb(16, 24, 40)))
+            g.FillRectangle(brush, boxX, boxY, boxW, boxH)
+        End Using
+        Using brush As New SolidBrush(ParseColor(s.AccentColor, Color.DeepSkyBlue))
+            g.FillRectangle(brush, boxX, boxY, 5, boxH)
+        End Using
+        Dim caption = If(s.ShowNamePlate AndAlso s.NameText <> "", s.NameText,
+                         If(s.Template <> TemplateKind.Notice, "12:34:56", s.NoticeText))
+        Using brush As New SolidBrush(ParseColor(s.TextColor, Color.White))
+            Using font As New Font("Yu Gothic UI", 11.0F, FontStyle.Bold)
+                g.DrawString(caption, font, brush, boxX + 12, boxY + 8)
+            End Using
+        End Using
+    End Sub
 
     Private Shared Sub AddLabel(panel As Panel, text As String, left As Integer, top As Integer)
         panel.Controls.Add(New Label With {
@@ -220,6 +473,24 @@ Public Class MainForm
         _cornerRadius.Value = s.CornerRadiusPx
         _padding.Value = s.PaddingPx
         _width.Value = s.WidthPx
+        _showNamePlate.Checked = s.ShowNamePlate
+        _nameText.Text = s.NameText
+        _subNameText.Text = s.SubNameText
+        _showCountdown.Checked = s.ShowCountdown
+        _countdownLabel.Text = s.CountdownLabel
+        _countdownMinutes.Value = s.CountdownMinutes
+        _countdownFinished.Text = s.CountdownFinishedText
+        _showScroll.Checked = s.ShowScroll
+        _scrollText.Text = s.ScrollText
+        _scrollSeconds.Value = s.ScrollSeconds
+        _imagePath.Text = s.ImagePath
+        _embedImage.Checked = s.EmbedImage
+        _imageWidth.Value = s.ImageWidthPx
+        _canvasWidth = s.CanvasWidth
+        _canvasHeight = s.CanvasHeight
+        _canvasCombo.SelectedIndex = PreviewPresets.IndexOfSize(s.CanvasWidth, s.CanvasHeight)
+        _showSafeArea.Checked = s.ShowSafeArea
+        _previewChecker.Checked = s.PreviewChecker
     End Sub
 
     Protected Function CollectSettings() As OverlaySettings
@@ -239,7 +510,24 @@ Public Class MainForm
             .Bold = _bold.Checked,
             .CornerRadiusPx = CInt(_cornerRadius.Value),
             .PaddingPx = CInt(_padding.Value),
-            .WidthPx = CInt(_width.Value)
+            .WidthPx = CInt(_width.Value),
+            .ShowNamePlate = _showNamePlate.Checked,
+            .NameText = _nameText.Text,
+            .SubNameText = _subNameText.Text,
+            .ShowCountdown = _showCountdown.Checked,
+            .CountdownLabel = _countdownLabel.Text,
+            .CountdownMinutes = CInt(_countdownMinutes.Value),
+            .CountdownFinishedText = _countdownFinished.Text,
+            .ShowScroll = _showScroll.Checked,
+            .ScrollText = _scrollText.Text,
+            .ScrollSeconds = CInt(_scrollSeconds.Value),
+            .ImagePath = _imagePath.Text.Trim(),
+            .EmbedImage = _embedImage.Checked,
+            .ImageWidthPx = CInt(_imageWidth.Value),
+            .CanvasWidth = _canvasWidth,
+            .CanvasHeight = _canvasHeight,
+            .ShowSafeArea = _showSafeArea.Checked,
+            .PreviewChecker = _previewChecker.Checked
         }
         s.Normalize()
         Return s
@@ -297,8 +585,22 @@ Public Class MainForm
         If s.Template <> TemplateKind.Notice Then
             lines.Add(DateTime.Now.ToString(If(s.ShowSeconds, "HH:mm:ss", "HH:mm")))
         End If
+        If s.ShowNamePlate Then lines.Insert(0, s.NameText)
         If s.Template <> TemplateKind.Clock Then lines.Add(s.NoticeText)
+        If s.ShowCountdown Then lines.Add($"{s.CountdownLabel} {s.CountdownMinutes}:00")
+        If s.ShowScroll Then lines.Add(s.ScrollText)
         _previewLabel.Text = "  " & String.Join(vbLf & "  ", lines)
+        If s.EmbedImage AndAlso IO.File.Exists(s.ImagePath) Then
+            Dim embedded = ImageEmbedder.TryEmbed(s.ImagePath)
+            _imageInfo.Text = If(embedded Is Nothing,
+                                 "対応画像(PNG/JPEG/GIF/WebP/BMP)として読めません。",
+                                 embedded.Message)
+        ElseIf s.EmbedImage Then
+            _imageInfo.Text = "埋め込む画像ファイルが見つかりません(素材欠落)。"
+        Else
+            _imageInfo.Text = "画像を選ぶと容量判定を表示します(大きすぎる場合は警告)。"
+        End If
+        _canvasPreview.Invalidate()
     End Sub
 
     ''' <summary>現在の画面設定から書き出すHTMLを作る(有料版で差し替え)。</summary>
@@ -313,13 +615,26 @@ Public Class MainForm
                             MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
         End If
+        Dim html = GenerateHtml()
+        Dim issues = ExportPreflight.Check(CollectSettings(), html)
+        If ExportPreflight.HasErrors(issues) Then
+            MessageBox.Show(Me, ExportPreflight.FormatIssues(issues), "出力前チェック",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error)
+            Return
+        End If
+        If issues.Count > 0 Then
+            Dim answer = MessageBox.Show(
+                Me, ExportPreflight.FormatIssues(issues) & vbLf & vbLf & "このまま書き出しますか?",
+                "出力前チェック", MessageBoxButtons.YesNo, MessageBoxIcon.Warning)
+            If answer <> DialogResult.Yes Then Return
+        End If
         Using dialog As New SaveFileDialog()
             dialog.Title = "オーバーレイHTMLの書き出し"
             dialog.Filter = "HTMLファイル (*.html)|*.html"
             dialog.FileName = "overlay.html"
             If dialog.ShowDialog(Me) <> DialogResult.OK Then Return
             Try
-                File.WriteAllText(dialog.FileName, GenerateHtml(), New UTF8Encoding(False))
+                File.WriteAllText(dialog.FileName, html, New UTF8Encoding(False))
                 SettingsStore.SaveSettings(CollectSettings())
                 StatusLabel.Text = $"書き出しました: {dialog.FileName}"
                 MessageBox.Show(Me,
@@ -353,7 +668,10 @@ Public Class MainForm
             "・目標バー(現在値/目標値と進み具合のバー)" & vbLf &
             "・アニメーション付きテンプレート(フェード/スライド/脈動など)" & vbLf &
             "・プリセット保存/読込(見た目の組み合わせを名前で管理)" & vbLf &
-            "・複数シーン分の一括書き出し(待機/配信中/休憩など)",
+            "・複数シーン分の一括書き出し(待機/配信中/休憩など)" & vbLf &
+            "・プロジェクト保存とテンプレートJSON入出力・複製" & vbLf &
+            "・配信中にスコアや曲名を更新できるライブデータ連携" & vbLf &
+            "・OBS WebSocket連携でブラウザソースへワンクリック反映",
             "有料版の機能", MessageBoxButtons.OK, MessageBoxIcon.Information)
     End Sub
 

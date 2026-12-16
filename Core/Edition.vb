@@ -50,6 +50,30 @@ Public Module EditionGate
         End Get
     End Property
 
+    Public ReadOnly Property CanUsePartLibrary As Boolean
+        Get
+            Return True
+        End Get
+    End Property
+
+    Public ReadOnly Property CanUsePreflightCheck As Boolean
+        Get
+            Return True
+        End Get
+    End Property
+
+    Public ReadOnly Property CanUseImageEmbed As Boolean
+        Get
+            Return True
+        End Get
+    End Property
+
+    Public ReadOnly Property CanUsePreviewPresets As Boolean
+        Get
+            Return True
+        End Get
+    End Property
+
     ' --- 有料版のみ(無料版では案内表示だけ) ---
     Public ReadOnly Property CanUseElapsedTimer As Boolean
         Get
@@ -76,6 +100,24 @@ Public Module EditionGate
     End Property
 
     Public ReadOnly Property CanExportScenes As Boolean
+        Get
+            Return False
+        End Get
+    End Property
+
+    Public ReadOnly Property CanUseProjectSave As Boolean
+        Get
+            Return False
+        End Get
+    End Property
+
+    Public ReadOnly Property CanUseLiveData As Boolean
+        Get
+            Return False
+        End Get
+    End Property
+
+    Public ReadOnly Property CanUseObsWebSocket As Boolean
         Get
             Return False
         End Get

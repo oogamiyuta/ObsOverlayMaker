@@ -42,6 +42,34 @@ Public Class OverlaySettings
     Public Property WidthPx As Integer = 0
     Public Property Bold As Boolean = True
 
+    ' --- テンプレート部品(部品ライブラリ) ---
+    Public Property ShowNamePlate As Boolean = False
+    Public Property NameText As String = ""
+    Public Property SubNameText As String = ""
+    Public Property ShowCountdown As Boolean = False
+    Public Property CountdownLabel As String = "配信開始まで"
+    ''' <summary>カウントダウンの分数(HTML表示時点から数える)。</summary>
+    Public Property CountdownMinutes As Integer = 5
+    Public Property CountdownFinishedText As String = "まもなく開始します"
+    Public Property ShowScroll As Boolean = False
+    Public Property ScrollText As String = ""
+    ''' <summary>告知スクロールが1周する秒数。</summary>
+    Public Property ScrollSeconds As Integer = 20
+
+    ' --- 画像素材(Base64埋め込み) ---
+    ''' <summary>埋め込む画像の場所(このパソコン内だけの設定。HTMLには入れない)。</summary>
+    Public Property ImagePath As String = ""
+    Public Property EmbedImage As Boolean = False
+    ''' <summary>埋め込み画像の表示幅(px)。0の場合は元サイズ(枠内に収める)。</summary>
+    Public Property ImageWidthPx As Integer = 0
+
+    ' --- プレビュー(OBS解像度・セーフエリア) ---
+    Public Property CanvasWidth As Integer = 1920
+    Public Property CanvasHeight As Integer = 1080
+    Public Property ShowSafeArea As Boolean = True
+    Public Property PreviewChecker As Boolean = True
+
+
     Public Function Clone() As OverlaySettings
         Return DirectCast(MemberwiseClone(), OverlaySettings)
     End Function
@@ -49,6 +77,17 @@ Public Class OverlaySettings
     ''' <summary>範囲外の値を丸め、不正な色は既定色へ戻す。</summary>
     Public Sub Normalize()
         If NoticeText Is Nothing Then NoticeText = ""
+        If NameText Is Nothing Then NameText = ""
+        If SubNameText Is Nothing Then SubNameText = ""
+        If CountdownLabel Is Nothing Then CountdownLabel = ""
+        If CountdownFinishedText Is Nothing Then CountdownFinishedText = ""
+        If ScrollText Is Nothing Then ScrollText = ""
+        If ImagePath Is Nothing Then ImagePath = ""
+        CountdownMinutes = Clamp(CountdownMinutes, 1, 600)
+        ScrollSeconds = Clamp(ScrollSeconds, 5, 120)
+        ImageWidthPx = If(ImageWidthPx <= 0, 0, Clamp(ImageWidthPx, 40, 1920))
+        CanvasWidth = Clamp(CanvasWidth, 320, 7680)
+        CanvasHeight = Clamp(CanvasHeight, 240, 4320)
         If String.IsNullOrWhiteSpace(FontFamily) Then FontFamily = "Yu Gothic UI"
         FontSizePx = Clamp(FontSizePx, 12, 200)
         BackgroundOpacity = Clamp(BackgroundOpacity, 0, 100)
@@ -72,6 +111,15 @@ Public Class OverlaySettings
         If Not ColorUtil.IsValidHex(BackgroundColor) Then problems.Add("背景色が #RRGGBB 形式ではありません。")
         If Not ColorUtil.IsValidHex(AccentColor) Then problems.Add("アクセント色が #RRGGBB 形式ではありません。")
         If FontSizePx < 12 OrElse FontSizePx > 200 Then problems.Add("文字サイズは12〜200pxの範囲で指定してください。")
+        If ShowNamePlate AndAlso String.IsNullOrWhiteSpace(NameText) Then
+            problems.Add("名前テロップが有効ですが、名前が空です。")
+        End If
+        If ShowScroll AndAlso String.IsNullOrWhiteSpace(ScrollText) Then
+            problems.Add("告知スクロールが有効ですが、告知文が空です。")
+        End If
+        If EmbedImage AndAlso String.IsNullOrWhiteSpace(ImagePath) Then
+            problems.Add("画像の埋め込みが有効ですが、画像ファイルが選ばれていません。")
+        End If
         Return problems
     End Function
 

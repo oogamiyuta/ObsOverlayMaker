@@ -29,6 +29,11 @@ Public Module SelfTestRunner
         TestExtensionHook()
         TestSettingsRoundTrip(outputDir)
         TestEditionGates()
+        TestPartLibrary()
+        TestCountdownScroll()
+        TestImageEmbed(outputDir)
+        TestPreflight(outputDir)
+        TestPreviewPresets()
         TestSamples(outputDir)
 
         Dim summary = $"selftest: {_passed} passed, {_failed} failed"
@@ -259,6 +264,15 @@ Public Module SelfTestRunner
         Check("settings 配置往復", loaded.Position = OverlayPosition.TopRight)
         Check("settings 秒表示往復", loaded.ShowSeconds = False)
         Check("settings 横幅往復", loaded.WidthPx = 800)
+        Dim parts As New OverlaySettings With {
+            .ShowNamePlate = True, .NameText = "架空 太郎", .ShowCountdown = True,
+            .CountdownMinutes = 10, .ShowScroll = True, .ScrollText = "告知",
+            .CanvasWidth = 1280, .CanvasHeight = 720}
+        SettingsStore.SaveSettingsTo(path, parts)
+        Dim loadedParts = SettingsStore.LoadSettingsFrom(path)
+        Check("settings 部品往復", loadedParts.ShowNamePlate AndAlso
+              loadedParts.NameText = "架空 太郎" AndAlso loadedParts.CountdownMinutes = 10 AndAlso
+              loadedParts.ScrollText = "告知" AndAlso loadedParts.CanvasWidth = 1280)
 
         Dim brokenPath = IO.Path.Combine(outputDir, "test-settings-broken.json")
         File.WriteAllText(brokenPath, "{ これはJSONではない", New UTF8Encoding(False))
@@ -284,6 +298,169 @@ Public Module SelfTestRunner
         Check("edition アニメーションは有料", Not EditionGate.CanUseAnimation)
         Check("edition プリセットは有料", Not EditionGate.CanUsePresets)
         Check("edition シーン一括は有料", Not EditionGate.CanExportScenes)
+        Check("edition 部品ライブラリ可", EditionGate.CanUsePartLibrary)
+        Check("edition 出力前チェック可", EditionGate.CanUsePreflightCheck)
+        Check("edition 画像埋め込み可", EditionGate.CanUseImageEmbed)
+        Check("edition プレビュープリセット可", EditionGate.CanUsePreviewPresets)
+        Check("edition プロジェクト保存は有料", Not EditionGate.CanUseProjectSave)
+        Check("edition ライブデータは有料", Not EditionGate.CanUseLiveData)
+        Check("edition OBS連携は有料", Not EditionGate.CanUseObsWebSocket)
+    End Sub
+
+    ' ---------- 部品ライブラリ ----------
+
+    Private Sub TestPartLibrary()
+        Check("parts 部品一覧は9件", PartLibrary.All().Count = 9)
+        Check("parts 名前で引ける", PartLibrary.Find("waiting") IsNot Nothing)
+        Check("parts 未知はNothing", PartLibrary.Find("nope") Is Nothing)
+        Dim base As New OverlaySettings With {.TextColor = "#FFD166", .FontSizePx = 60}
+        Dim waiting = PartLibrary.Apply(base, "waiting")
+        Check("parts 待機はカウントダウン有効", waiting.ShowCountdown)
+        Check("parts 待機はスクロール有効", waiting.ShowScroll)
+        Check("parts 待機は既定文が入る", waiting.ScrollText <> "" AndAlso waiting.CountdownLabel <> "")
+        Check("parts 見た目は保持", waiting.TextColor = "#FFD166" AndAlso waiting.FontSizePx = 60)
+        Check("parts 元設定は不変", Not base.ShowCountdown)
+        Dim nameplate = PartLibrary.Apply(base, "nameplate")
+        Check("parts 名前テロップ有効", nameplate.ShowNamePlate AndAlso nameplate.NameText <> "")
+        Dim unknown = PartLibrary.Apply(base, "unknown-id")
+        Check("parts 未知idはそのまま", unknown.TextColor = "#FFD166" AndAlso Not unknown.ShowScroll)
+        Dim html = HtmlGenerator.Generate(PartLibrary.Apply(
+            New OverlaySettings With {.NameText = "架空 太郎", .SubNameText = "配信者"}, "nameplate"))
+        Contains("parts 名前テロップ要素", html, "id=""nameplateName""")
+        Contains("parts 名前表示", html, "架空 太郎")
+        Contains("parts 肩書き表示", html, "配信者")
+        Check("parts 外部参照なし", Not HtmlGenerator.HasExternalReference(html))
+    End Sub
+
+    Private Sub TestCountdownScroll()
+        Dim s As New OverlaySettings With {
+            .ShowCountdown = True, .CountdownLabel = "開始まで", .CountdownMinutes = 5,
+            .CountdownFinishedText = "開始します",
+            .ShowScroll = True, .ScrollText = "告知テスト", .ScrollSeconds = 12}
+        Dim html = HtmlGenerator.Generate(s)
+        Contains("countdown 要素", html, "id=""countdownTime""")
+        Contains("countdown 秒数", html, "const COUNTDOWN_SECONDS = 300")
+        Contains("countdown 終了文", html, "開始します")
+        Contains("countdown 更新関数", html, "function updateCountdown()")
+        Contains("scroll 要素", html, "id=""scrollInner""")
+        Contains("scroll 本文", html, "告知テスト")
+        Contains("scroll 速度", html, "animation: overlayScroll 12s linear infinite")
+        Contains("scroll keyframes", html, "@keyframes overlayScroll")
+        Check("countdown/scroll 外部参照なし", Not HtmlGenerator.HasExternalReference(html))
+        Dim off = HtmlGenerator.Generate(New OverlaySettings())
+        NotContains("countdown 無効時は要素なし", off, "countdownTime")
+        NotContains("scroll 無効時は要素なし", off, "scrollInner")
+        Dim evil As New OverlaySettings With {
+            .ShowCountdown = True, .CountdownFinishedText = """; alert(1); //"}
+        Dim evilHtml = HtmlGenerator.Generate(evil)
+        NotContains("countdown 終了文はJSONエスケープ", evilHtml, """; alert(1); //")
+    End Sub
+
+    ' ---------- 画像Base64埋め込み ----------
+
+    Private Function FakePngBytes(extra As Integer) As Byte()
+        Dim header = New Byte() {&H89, &H50, &H4E, &H47, &HD, &HA, &H1A, &HA}
+        Dim bytes(header.Length + extra - 1) As Byte
+        Array.Copy(header, bytes, header.Length)
+        Return bytes
+    End Function
+
+    Private Sub TestImageEmbed(outputDir As String)
+        Dim png = ImageEmbedder.EmbedBytes(FakePngBytes(100))
+        Check("image PNG判定", png IsNot Nothing AndAlso png.MimeType = "image/png")
+        Check("image data URI", png.DataUri.StartsWith("data:image/png;base64,"))
+        Check("image 小容量は警告なし", png.WarningLevel = 0)
+        Check("image JPEG判定",
+              ImageEmbedder.DetectMimeType(New Byte() {&HFF, &HD8, &HFF, 0}) = "image/jpeg")
+        Check("image GIF判定",
+              ImageEmbedder.DetectMimeType(New Byte() {&H47, &H49, &H46, &H38, &H39, &H61}) = "image/gif")
+        Check("image 画像でないものはNothing",
+              ImageEmbedder.EmbedBytes(Text.Encoding.UTF8.GetBytes("hello")) Is Nothing)
+        Check("image 容量警告しきい値",
+              ImageEmbedder.WarningLevelFor(ImageEmbedder.WarnBytes + 1) = 1)
+        Check("image 容量過大しきい値",
+              ImageEmbedder.WarningLevelFor(ImageEmbedder.TooLargeBytes + 1) = 2)
+        Check("image 容量表示KB", ImageEmbedder.FormatBytes(2048) = "2.0 KB")
+
+        Dim imagePath = IO.Path.Combine(outputDir, "test-image.png")
+        File.WriteAllBytes(imagePath, FakePngBytes(200))
+        Dim s As New OverlaySettings With {
+            .EmbedImage = True, .ImagePath = imagePath, .ImageWidthPx = 320}
+        Dim html = HtmlGenerator.Generate(s)
+        Contains("image 埋め込みimg", html, "id=""overlayImage""")
+        Contains("image data URI埋め込み", html, "src=""data:image/png;base64,")
+        Contains("image 表示幅", html, "width=""320""")
+        NotContains("image 実パスは入らない", html, imagePath)
+        Check("image 埋め込みでも外部参照なし", Not HtmlGenerator.HasExternalReference(html))
+        Check("image 外部srcは外部参照",
+              HtmlGenerator.HasExternalReference("<img src=""logo.png"">"))
+    End Sub
+
+    ' ---------- 出力前チェック ----------
+
+    Private Sub TestPreflight(outputDir As String)
+        Dim okSettings As New OverlaySettings()
+        Dim okHtml = HtmlGenerator.Generate(okSettings)
+        Check("preflight 正常は指摘なし",
+              ExportPreflight.Check(okSettings, okHtml).Count = 0)
+
+        Dim missing As New OverlaySettings With {
+            .EmbedImage = True,
+            .ImagePath = IO.Path.Combine(outputDir, "no-such-image.png")}
+        Dim missingIssues = ExportPreflight.Check(missing, HtmlGenerator.Generate(missing))
+        Check("preflight 素材欠落を検出",
+              missingIssues.Any(Function(i) i.Code = "image-missing" AndAlso
+                                            i.Severity = PreflightSeverity.Error))
+
+        Dim absIssues = ExportPreflight.Check(okSettings,
+            "<html><body>C:\Users\someone\logo.png</body></html>")
+        Check("preflight 絶対パスを検出",
+              absIssues.Any(Function(i) i.Code = "absolute-path"))
+        Check("preflight UNCパス判定",
+              ExportPreflight.ContainsAbsolutePath("\\server\share\file.html"))
+        Check("preflight 相対パスは誤検出しない",
+              Not ExportPreflight.ContainsAbsolutePath("<a href=""#top"">top</a>"))
+
+        Dim mojibakeIssues = ExportPreflight.Check(
+            New OverlaySettings With {.NoticeText = "文字化け" & ChrW(&HFFFD)},
+            okHtml)
+        Check("preflight 文字化けを検出",
+              mojibakeIssues.Any(Function(i) i.Code = "mojibake"))
+        Check("preflight 通常文は文字化けでない",
+              Not ExportPreflight.ContainsMojibake("まもなく配信を開始します"))
+
+        Dim externalIssues = ExportPreflight.Check(okSettings,
+            "<html><head><link rel=""stylesheet"" href=""style.css""></head></html>")
+        Check("preflight 外部参照を検出",
+              externalIssues.Any(Function(i) i.Code = "external-reference"))
+
+        Dim emptyScroll As New OverlaySettings With {.ShowScroll = True, .ScrollText = " "}
+        Check("preflight 空スクロールを検出",
+              ExportPreflight.Check(emptyScroll, okHtml).
+                  Any(Function(i) i.Code = "scroll-empty"))
+        Check("preflight HasErrors判定", ExportPreflight.HasErrors(missingIssues))
+        Check("preflight 整形にエラー表示",
+              ExportPreflight.FormatIssues(missingIssues).Contains("[エラー]"))
+    End Sub
+
+    ' ---------- 解像度プリセット/セーフエリア ----------
+
+    Private Sub TestPreviewPresets()
+        Check("preset 一覧あり", PreviewPresets.All().Count >= 5)
+        Check("preset フルHD位置", PreviewPresets.IndexOfSize(1920, 1080) = 0)
+        Check("preset 縦位置", PreviewPresets.IndexOfSize(1080, 1920) >= 0)
+        Check("preset 未知サイズは-1", PreviewPresets.IndexOfSize(1234, 567) = -1)
+        Dim safe = PreviewPresets.SafeArea(1920, 1080, 5.0)
+        Check("safe 余白X", Math.Abs(safe.X - 96) < 0.01)
+        Check("safe 幅", Math.Abs(safe.Width - 1728) < 0.01)
+        Check("safe 高さ", Math.Abs(safe.Height - 972) < 0.01)
+        Check("checker 市松", PreviewPresets.CheckerCellIsDark(0, 0) = False AndAlso
+              PreviewPresets.CheckerCellIsDark(1, 0) AndAlso
+              PreviewPresets.CheckerCellIsDark(1, 1) = False)
+        Check("preset FitScale横", Math.Abs(PreviewPresets.FitScale(1920, 1080, 960, 1080) - 0.5) < 0.001)
+        Dim s As New OverlaySettings With {.CanvasWidth = 1080, .CanvasHeight = 1920}
+        s.Normalize()
+        Check("preset 縦キャンバス保持", s.CanvasWidth = 1080 AndAlso s.CanvasHeight = 1920)
     End Sub
 
     ' ---------- サンプル生成 ----------
@@ -302,6 +479,12 @@ Public Module SelfTestRunner
               File.ReadAllText(clockPath, Encoding.UTF8).Contains("clockTime"))
         Check("samples お知らせサンプル生成", File.Exists(noticePath) AndAlso
               File.ReadAllText(noticePath, Encoding.UTF8).Contains("架空チャンネル"))
+        Dim waitingPath = IO.Path.Combine(outputDir, "sample-overlay-waiting.html")
+        File.WriteAllText(waitingPath, HtmlGenerator.Generate(PartLibrary.Apply(
+            New OverlaySettings With {.NoticeText = "架空チャンネルの待機画面です"}, "waiting")),
+            New UTF8Encoding(False))
+        Check("samples 待機画面サンプル生成",
+              File.ReadAllText(waitingPath, Encoding.UTF8).Contains("countdownTime"))
         Check("samples 外部参照なし",
               Not HtmlGenerator.HasExternalReference(File.ReadAllText(clockPath, Encoding.UTF8)) AndAlso
               Not HtmlGenerator.HasExternalReference(File.ReadAllText(noticePath, Encoding.UTF8)))
